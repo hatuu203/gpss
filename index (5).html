@@ -1,0 +1,1119 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>DJI FIT GPS Logger</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --card: #181b22;
+    --card-border: #262b36;
+    --text: #f0f3f8;
+    --muted: #8e98aa;
+    --accent: #00d2ff;
+    --green: #10b981;
+    --red: #ef4444;
+    --amber: #f59e0b;
+    --spd-low: #ef4444;
+    --spd-mid: #facc15;
+    --spd-high: #38bdf8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { background: var(--bg); color: var(--text); padding: 12px; max-width: 640px; margin: 0 auto; line-height: 1.45; }
+  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--card-border); }
+  header h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: 0.02em; }
+  .clock { font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+
+  .gps-bar {
+    background: var(--card); border: 1px solid var(--card-border); border-radius: 10px;
+    padding: 10px 12px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  }
+  .gps-info { font-size: 0.78rem; }
+  .gps-status { font-weight: 700; display: flex; align-items: center; gap: 6px; margin-bottom: 2px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); display: inline-block; }
+  .dot.on { background: var(--green); box-shadow: 0 0 8px var(--green); }
+  .dot.wait { background: var(--amber); }
+  .dot.err { background: var(--red); }
+  .gps-coords { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.74rem; }
+
+  .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+  .tab-btn {
+    background: var(--card); border: 1px solid var(--card-border); color: var(--muted);
+    padding: 8px 4px; border-radius: 8px; font-size: 0.8rem; font-weight: 600; cursor: pointer;
+  }
+  .tab-btn.active { background: #1e293b; color: var(--accent); border-color: var(--accent); }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  .card { background: var(--card); border: 1px solid var(--card-border); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+  .metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 10px; }
+  .metric-box { background: #12151b; border: 1px solid var(--card-border); border-radius: 8px; padding: 8px 10px; }
+  .metric-label { font-size: 0.7rem; color: var(--muted); }
+  .metric-val { font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .metric-sub { font-size: 0.78rem; color: var(--muted); font-weight: 500; margin-left: 4px; }
+  .metric-unit { font-size: 0.74rem; color: var(--muted); font-weight: 400; margin-left: 2px; }
+
+  canvas#routeCanvas { width: 100%; height: 185px; background: #0b0d10; border: 1px solid var(--card-border); border-radius: 8px; display: block; margin-bottom: 8px; }
+
+  .speed-zone-box {
+    background: #12151b; border: 1px solid var(--card-border); border-radius: 8px;
+    padding: 8px 10px; margin-bottom: 10px; font-size: 0.76rem;
+  }
+  .zone-header {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 7px; flex-wrap: wrap;
+  }
+  .zone-ref-text { color: var(--muted); font-size: 0.73rem; font-variant-numeric: tabular-nums; }
+  .zone-ref-text strong { color: var(--text); }
+  .mode-switch { display: inline-flex; background: #181b22; border: 1px solid var(--card-border); border-radius: 6px; overflow: hidden; }
+  .mode-btn {
+    background: transparent; color: var(--muted); border: none; border-radius: 0;
+    padding: 4px 8px; font-size: 0.7rem; font-weight: 700; cursor: pointer;
+  }
+  .mode-btn.active { background: #1e293b; color: var(--accent); }
+
+  .speed-legend {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px;
+  }
+  .legend-item {
+    display: flex; flex-direction: column; gap: 2px; background: #181b22;
+    border: 1px solid var(--card-border); border-radius: 6px; padding: 5px 6px;
+  }
+  .legend-head { display: flex; align-items: center; gap: 5px; font-weight: 700; font-size: 0.74rem; }
+  .swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex-shrink: 0; }
+  .legend-range { color: var(--muted); font-size: 0.68rem; font-variant-numeric: tabular-nums; }
+  .legend-pct { color: var(--text); font-size: 0.72rem; font-variant-numeric: tabular-nums; font-weight: 600; }
+
+  .threshold-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+    border-top: 1px solid var(--card-border); padding-top: 7px; color: var(--muted);
+  }
+  .threshold-inputs { display: flex; align-items: center; gap: 6px; }
+  .threshold-inputs input[type="number"] { width: 58px; padding: 4px 6px; font-size: 0.78rem; }
+
+  .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
+  button {
+    border: none; border-radius: 8px; padding: 11px 12px; font-size: 0.88rem; font-weight: 700;
+    cursor: pointer; transition: opacity 0.15s;
+  }
+  button:active { opacity: 0.8; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-start { background: var(--green); color: #052e16; }
+  .btn-stop { background: var(--red); color: #fff; }
+  .btn-export { background: var(--accent); color: #042f3d; width: 100%; margin-top: 4px; }
+  .btn-sub { background: #262b36; color: var(--text); font-size: 0.78rem; padding: 8px 10px; }
+  .btn-mini { background: #262b36; color: var(--text); font-size: 0.74rem; padding: 6px 10px; border-radius: 6px; }
+
+  .row-inline { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 8px 0; font-size: 0.82rem; }
+  input[type="number"], input[type="file"] {
+    background: #12151b; border: 1px solid var(--card-border); color: var(--text);
+    padding: 6px 8px; border-radius: 6px; font-size: 0.85rem;
+  }
+  input[type="number"] { width: 84px; text-align: right; }
+  .log-msg { font-size: 0.76rem; color: var(--muted); margin-top: 6px; white-space: pre-wrap; word-break: break-all; }
+  .badge { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 0.7rem; font-weight: 700; background: #1e293b; color: var(--accent); }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>DJI FIT GPS Logger</h1>
+    <span class="badge" id="protoBadge">HTTPS確認中</span>
+  </div>
+  <div class="clock" id="clockDisplay">--:--:-- JST</div>
+</header>
+
+<div class="gps-bar">
+  <div class="gps-info">
+    <div class="gps-status"><span class="dot wait" id="gpsDot"></span><span id="gpsStatusText">GPS起動中...</span></div>
+    <div class="gps-coords" id="gpsCoordsText">緯度: --- / 経度: --- / 精度: ---</div>
+  </div>
+  <div style="display:flex; gap:4px;">
+    <button class="btn-mini" id="btnGpsToggle" onclick="toggleGps()">OFFにする</button>
+    <button class="btn-mini" onclick="restartGps()">再取得</button>
+  </div>
+</div>
+
+<div class="tabs">
+  <button class="tab-btn active" onclick="switchTab('logger', this)">GPS記録</button>
+  <button class="tab-btn" onclick="switchTab('gpx', this)">GPX→FIT変換</button>
+  <button class="tab-btn" onclick="switchTab('verify', this)">FIT検証</button>
+</div>
+
+<!-- TAB 1: LOGGER -->
+<div id="tab-logger" class="tab-panel active">
+  <div class="card">
+    <div class="metrics">
+      <div class="metric-box">
+        <div class="metric-label">現在速度</div>
+        <div class="metric-val"><span id="valSpeed">0.0</span><span class="metric-unit">km/h</span></div>
+      </div>
+      <div class="metric-box">
+        <div class="metric-label">平均速度</div>
+        <div class="metric-val"><span id="valAvgSpeed">0.0</span><span class="metric-unit">km/h</span></div>
+      </div>
+      <div class="metric-box">
+        <div class="metric-label">最高速度</div>
+        <div class="metric-val"><span id="valMaxSpeed">0.0</span><span class="metric-unit">km/h</span></div>
+      </div>
+      <div class="metric-box">
+        <div class="metric-label">走行距離</div>
+        <div class="metric-val"><span id="valDist">0.00</span><span class="metric-unit">km</span></div>
+      </div>
+      <div class="metric-box">
+        <div class="metric-label">標高 / 獲得標高</div>
+        <div class="metric-val"><span id="valAlt">0</span><span class="metric-unit">m</span><span class="metric-sub" id="valAscent">(+0m)</span></div>
+      </div>
+      <div class="metric-box">
+        <div class="metric-label">勾配 / 方位</div>
+        <div class="metric-val"><span id="valGrade">0.0</span><span class="metric-unit">%</span><span class="metric-sub" id="valHeading">---</span></div>
+      </div>
+      <div class="metric-box">
+        <div class="metric-label">記録ポイント</div>
+        <div class="metric-val"><span id="valPts">0</span><span class="metric-unit">pt</span></div>
+      </div>
+      <div class="metric-box">
+        <div class="metric-label">経過時間</div>
+        <div class="metric-val"><span id="valElapsed">00:00</span></div>
+      </div>
+    </div>
+
+    <canvas id="routeCanvas" width="600" height="185"></canvas>
+
+    <!-- Speed Zone Legend & Controls (Average-speed based by default: High=Blue, Mid=Yellow, Low=Red) -->
+    <div class="speed-zone-box">
+      <div class="zone-header">
+        <div class="zone-ref-text" id="zoneRefText">基準: 平均速度 <strong>--.- km/h</strong></div>
+        <div class="mode-switch">
+          <button class="mode-btn active" id="btnModeAvg" onclick="setZoneMode('avg')">平均基準</button>
+          <button class="mode-btn" id="btnModeFixed" onclick="setZoneMode('fixed')">固定値</button>
+        </div>
+      </div>
+
+      <div class="speed-legend">
+        <div class="legend-item">
+          <div class="legend-head"><span class="swatch" style="background:var(--spd-high);"></span>高速</div>
+          <div class="legend-range" id="lblHighRange">平均 +20%以上</div>
+          <div class="legend-pct" id="pctHigh">0%</div>
+        </div>
+        <div class="legend-item">
+          <div class="legend-head"><span class="swatch" style="background:var(--spd-mid);"></span>中速</div>
+          <div class="legend-range" id="lblMidRange">平均 ±20%</div>
+          <div class="legend-pct" id="pctMid">0%</div>
+        </div>
+        <div class="legend-item">
+          <div class="legend-head"><span class="swatch" style="background:var(--spd-low);"></span>低速</div>
+          <div class="legend-range" id="lblLowRange">平均 -20%未満</div>
+          <div class="legend-pct" id="pctLow">0%</div>
+        </div>
+      </div>
+
+      <div class="threshold-row" id="avgControlRow">
+        <span>中速の幅 (平均からの ±%):</span>
+        <div class="threshold-inputs">
+          <span>±</span>
+          <input type="number" id="avgBandPct" value="20" min="5" max="80" step="5" onchange="onZoneConfigChange()">
+          <span>%</span>
+        </div>
+      </div>
+
+      <div class="threshold-row" id="fixedControlRow" style="display:none;">
+        <span>固定しきい値 (km/h):</span>
+        <div class="threshold-inputs">
+          <label for="thMid">中速</label>
+          <input type="number" id="thMid" value="30" min="1" max="300" step="5" onchange="onZoneConfigChange()">
+          <label for="thHigh">高速</label>
+          <input type="number" id="thHigh" value="60" min="2" max="350" step="5" onchange="onZoneConfigChange()">
+        </div>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn-start" id="btnRecStart" onclick="startRecording()">● 記録開始</button>
+      <button class="btn-stop" id="btnRecStop" onclick="stopRecording()" disabled>■ 記録停止</button>
+    </div>
+
+    <div class="row-inline">
+      <label for="timeOffset">カメラ時刻補正 (秒):</label>
+      <input type="number" id="timeOffset" value="0" step="1">
+    </div>
+
+    <button class="btn-export" id="btnExportFit" onclick="exportCurrentFit()" disabled>DJI用 .fit ファイルをダウンロード</button>
+
+    <div class="btn-row" style="margin-top:8px; margin-bottom:0;">
+      <button class="btn-sub" onclick="generateDemoData()">テスト走行データ生成</button>
+      <button class="btn-sub" onclick="clearPoints()">データ消去</button>
+    </div>
+    <div class="log-msg" id="loggerMsg">待機中：位置情報の許可を確認してください。</div>
+  </div>
+</div>
+
+<!-- TAB 2: GPX TO FIT -->
+<div id="tab-gpx" class="tab-panel">
+  <div class="card">
+    <p style="font-size:0.82rem; margin-bottom:8px;">他のGPSロガーアプリで記録した <b>.gpx</b> ファイルを読み込み、DJI Mimo対応の <b>.fit</b> バイナリへ変換します。</p>
+    <input type="file" id="gpxFileInput" accept=".gpx,application/gpx+xml,text/xml" style="width:100%; margin-bottom:8px;">
+    <div class="row-inline">
+      <label for="gpxOffset">時刻補正 (秒):</label>
+      <input type="number" id="gpxOffset" value="0" step="1">
+    </div>
+    <button class="btn-export" onclick="convertGpxToFit()">GPXをFITに変換して保存</button>
+    <div class="log-msg" id="gpxMsg">GPXファイルを選択してください。</div>
+  </div>
+</div>
+
+<!-- TAB 3: VERIFY FIT -->
+<div id="tab-verify" class="tab-panel">
+  <div class="card">
+    <p style="font-size:0.82rem; margin-bottom:8px;">生成した <b>.fit</b> ファイルのヘッダー・CRC-16・記録点数・タイムスタンプを検証します。</p>
+    <input type="file" id="fitVerifyInput" accept=".fit" style="width:100%; margin-bottom:8px;">
+    <div class="log-msg" id="verifyMsg" style="background:#12151b; padding:10px; border-radius:8px; border:1px solid var(--card-border);">.fit ファイルを選択すると解析結果が表示されます。</div>
+  </div>
+</div>
+
+<script>
+// === Protocol Check & Auto-HTTPS ===
+(function() {
+  const proto = window.location.protocol;
+  const host = window.location.hostname;
+  const badge = document.getElementById('protoBadge');
+  if (proto === 'http:' && host !== 'localhost' && host !== '127.0.0.1' && host !== '') {
+    window.location.replace('https://' + window.location.host + window.location.pathname + window.location.search);
+    return;
+  }
+  if (proto === 'https:' || host === 'localhost' || host === '127.0.0.1') {
+    badge.textContent = proto === 'https:' ? 'HTTPS有効 (GPS可)' : 'Localhost (GPS可)';
+    badge.style.color = '#10b981';
+  } else {
+    badge.textContent = 'ローカルファイル (GPS制限あり)';
+    badge.style.color = '#f59e0b';
+  }
+})();
+
+// === State ===
+let watchId = null;
+let wakeLock = null;
+let gpsEnabled = true;
+let isRecording = false;
+let recordStartTime = null;
+let points = [];
+let totalDistanceM = 0;
+let maxSpeedMs = 0;
+let totalAscentM = 0;
+let lastPos = null;
+let zoneMode = 'avg'; // 'avg' (default) or 'fixed'
+
+const STORAGE_KEY = 'dji_fit_logger_points_v3';
+const ZONE_CFG_KEY = 'dji_fit_logger_zone_cfg_v2';
+
+// High = Blue, Mid = Yellow, Low = Red
+const COLOR_HIGH = '#38bdf8';
+const COLOR_MID  = '#facc15';
+const COLOR_LOW  = '#ef4444';
+
+function getActiveThresholds() {
+  if (zoneMode === 'avg') {
+    let bandPct = parseFloat(document.getElementById('avgBandPct').value);
+    if (isNaN(bandPct) || bandPct < 5) bandPct = 20;
+    if (bandPct > 80) bandPct = 80;
+    const avgKmh = calcAvgSpeedKmh();
+    const lowMax = avgKmh * (1 - bandPct / 100);
+    const highMin = avgKmh * (1 + bandPct / 100);
+    return { mode: 'avg', avgKmh, bandPct, lowMax, highMin };
+  } else {
+    let mid = parseFloat(document.getElementById('thMid').value);
+    let high = parseFloat(document.getElementById('thHigh').value);
+    if (isNaN(mid) || mid < 1) mid = 30;
+    if (isNaN(high) || high <= mid) high = mid + 10;
+    return { mode: 'fixed', lowMax: mid, highMin: high };
+  }
+}
+
+function getSpeedZone(speedKmh, th) {
+  if (th.mode === 'avg' && th.avgKmh <= 0.1) return 'mid';
+  if (speedKmh >= th.highMin) return 'high';
+  if (speedKmh >= th.lowMax) return 'mid';
+  return 'low';
+}
+
+function getSpeedColor(speedKmh, th) {
+  const z = getSpeedZone(speedKmh, th);
+  if (z === 'high') return COLOR_HIGH;
+  if (z === 'mid') return COLOR_MID;
+  return COLOR_LOW;
+}
+
+function updateZoneLabels(th) {
+  if (th.mode === 'avg') {
+    if (th.avgKmh > 0.1) {
+      document.getElementById('zoneRefText').innerHTML = `基準: 平均速度 <strong>${th.avgKmh.toFixed(1)} km/h</strong> (中速 ±${th.bandPct}%)`;
+      document.getElementById('lblLowRange').textContent = `${th.lowMax.toFixed(1)} km/h未満`;
+      document.getElementById('lblMidRange').textContent = `${th.lowMax.toFixed(1)} - ${th.highMin.toFixed(1)}`;
+      document.getElementById('lblHighRange').textContent = `${th.highMin.toFixed(1)} km/h以上`;
+    } else {
+      document.getElementById('zoneRefText').innerHTML = `基準: 平均速度 <strong>算出待ち</strong> (中速 ±${th.bandPct}%)`;
+      document.getElementById('lblLowRange').textContent = `平均 -${th.bandPct}%未満`;
+      document.getElementById('lblMidRange').textContent = `平均 ±${th.bandPct}%`;
+      document.getElementById('lblHighRange').textContent = `平均 +${th.bandPct}%以上`;
+    }
+  } else {
+    document.getElementById('zoneRefText').innerHTML = `基準: <strong>固定速度 (km/h)</strong>`;
+    document.getElementById('lblLowRange').textContent = `${th.lowMax} km/h未満`;
+    document.getElementById('lblMidRange').textContent = `${th.lowMax} - ${th.highMin}未満`;
+    document.getElementById('lblHighRange').textContent = `${th.highMin} km/h以上`;
+  }
+}
+
+function setZoneMode(mode) {
+  zoneMode = (mode === 'fixed') ? 'fixed' : 'avg';
+  document.getElementById('btnModeAvg').classList.toggle('active', zoneMode === 'avg');
+  document.getElementById('btnModeFixed').classList.toggle('active', zoneMode === 'fixed');
+  document.getElementById('avgControlRow').style.display = zoneMode === 'avg' ? 'flex' : 'none';
+  document.getElementById('fixedControlRow').style.display = zoneMode === 'fixed' ? 'flex' : 'none';
+  saveZoneConfig();
+  drawRoute();
+}
+
+function onZoneConfigChange() {
+  const th = getActiveThresholds();
+  if (th.mode === 'avg') {
+    document.getElementById('avgBandPct').value = th.bandPct;
+  } else {
+    document.getElementById('thMid').value = th.lowMax;
+    document.getElementById('thHigh').value = th.highMin;
+  }
+  saveZoneConfig();
+  drawRoute();
+}
+
+function saveZoneConfig() {
+  try {
+    localStorage.setItem(ZONE_CFG_KEY, JSON.stringify({
+      mode: zoneMode,
+      bandPct: parseFloat(document.getElementById('avgBandPct').value) || 20,
+      mid: parseFloat(document.getElementById('thMid').value) || 30,
+      high: parseFloat(document.getElementById('thHigh').value) || 60
+    }));
+  } catch (e) {}
+}
+
+function loadZoneConfig() {
+  try {
+    const raw = localStorage.getItem(ZONE_CFG_KEY);
+    if (raw) {
+      const cfg = JSON.parse(raw);
+      if (cfg.bandPct) document.getElementById('avgBandPct').value = cfg.bandPct;
+      if (cfg.mid) document.getElementById('thMid').value = cfg.mid;
+      if (cfg.high) document.getElementById('thHigh').value = cfg.high;
+      if (cfg.mode === 'fixed') zoneMode = 'fixed';
+    }
+  } catch (e) {}
+  document.getElementById('btnModeAvg').classList.toggle('active', zoneMode === 'avg');
+  document.getElementById('btnModeFixed').classList.toggle('active', zoneMode === 'fixed');
+  document.getElementById('avgControlRow').style.display = zoneMode === 'avg' ? 'flex' : 'none';
+  document.getElementById('fixedControlRow').style.display = zoneMode === 'fixed' ? 'flex' : 'none';
+}
+
+// === Clock ===
+function updateClock() {
+  const now = new Date();
+  const jst = new Date(now.getTime() + 9 * 3600 * 1000);
+  const pad = n => String(n).padStart(2, '0');
+  const str = `${jst.getUTCFullYear()}-${pad(jst.getUTCMonth()+1)}-${pad(jst.getUTCDate())} ${pad(jst.getUTCHours())}:${pad(jst.getUTCMinutes())}:${pad(jst.getUTCSeconds())} JST`;
+  document.getElementById('clockDisplay').textContent = str;
+  if (isRecording && recordStartTime) {
+    const sec = Math.floor((Date.now() - recordStartTime) / 1000);
+    document.getElementById('valElapsed').textContent = `${pad(Math.floor(sec/60))}:${pad(sec%60)}`;
+  }
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// === Tabs ===
+function switchTab(name, btn) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('tab-' + name).classList.add('active');
+  btn.classList.add('active');
+}
+
+// === Wake Lock ===
+async function requestWakeLock() {
+  try {
+    if ('wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+    }
+  } catch (e) {}
+}
+
+function releaseWakeLock() {
+  try {
+    if (wakeLock) { wakeLock.release(); wakeLock = null; }
+  } catch (e) {}
+}
+
+// === Geolocation ===
+function startGpsWatch() {
+  const dot = document.getElementById('gpsDot');
+  const statusText = document.getElementById('gpsStatusText');
+  if (!('geolocation' in navigator)) {
+    dot.className = 'dot err';
+    statusText.textContent = 'この端末はGPS非対応です';
+    return;
+  }
+  if (watchId !== null) {
+    navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+  }
+  dot.className = 'dot wait';
+  statusText.textContent = 'GPS測位中...';
+  try {
+    watchId = navigator.geolocation.watchPosition(handlePosition, handleGpsError, {
+      enableHighAccuracy: true,
+      maximumAge: 0,
+      timeout: 15000
+    });
+    gpsEnabled = true;
+    document.getElementById('btnGpsToggle').textContent = 'OFFにする';
+  } catch (e) {
+    dot.className = 'dot err';
+    statusText.textContent = 'GPS起動エラー: ' + e.message;
+  }
+}
+
+function stopGpsWatch() {
+  if (watchId !== null) {
+    navigator.geolocation.clearWatch(watchId);
+    watchId = null;
+  }
+  gpsEnabled = false;
+  document.getElementById('gpsDot').className = 'dot';
+  document.getElementById('gpsStatusText').textContent = 'GPSオフ';
+  document.getElementById('btnGpsToggle').textContent = 'ONにする';
+}
+
+function toggleGps() {
+  if (gpsEnabled) stopGpsWatch();
+  else startGpsWatch();
+}
+
+function restartGps() {
+  stopGpsWatch();
+  startGpsWatch();
+}
+
+function handleGpsError(err) {
+  const dot = document.getElementById('gpsDot');
+  const statusText = document.getElementById('gpsStatusText');
+  dot.className = 'dot err';
+  const map = {
+    1: '位置情報がブロックされています（HTTPS環境・権限を確認）',
+    2: 'GPS信号を取得できません（屋外でお試しください）',
+    3: 'GPS測位タイムアウト'
+  };
+  statusText.textContent = map[err.code] || ('GPSエラー: ' + err.message);
+}
+
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = d => d * Math.PI / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function calcBearing(lat1, lon1, lat2, lon2) {
+  const toRad = d => d * Math.PI / 180;
+  const toDeg = r => r * 180 / Math.PI;
+  const y = Math.sin(toRad(lon2 - lon1)) * Math.cos(toRad(lat2));
+  const x = Math.cos(toRad(lat1)) * Math.sin(toRad(lat2)) -
+            Math.sin(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.cos(toRad(lon2 - lon1));
+  return (toDeg(Math.atan2(y, x)) + 360) % 360;
+}
+
+function degToCompass(deg) {
+  if (deg === null || isNaN(deg)) return '---';
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  return `${dirs[Math.round(deg / 45) % 8]} ${Math.round(deg)}°`;
+}
+
+function handlePosition(pos) {
+  const c = pos.coords;
+  const ts = pos.timestamp || Date.now();
+  const lat = c.latitude;
+  const lon = c.longitude;
+  const alt = (typeof c.altitude === 'number' && !isNaN(c.altitude)) ? c.altitude : 0;
+  const acc = c.accuracy || 0;
+
+  document.getElementById('gpsDot').className = 'dot on';
+  document.getElementById('gpsStatusText').textContent = isRecording ? 'GPS測位中・記録中' : 'GPS測位完了（待機中）';
+  document.getElementById('gpsCoordsText').textContent = `緯度: ${lat.toFixed(6)} / 経度: ${lon.toFixed(6)} / 精度: ±${acc.toFixed(1)}m`;
+
+  let speedMs = (typeof c.speed === 'number' && !isNaN(c.speed) && c.speed >= 0) ? c.speed : null;
+  let headingDeg = (typeof c.heading === 'number' && !isNaN(c.heading) && c.heading >= 0) ? c.heading : null;
+  let distStep = 0;
+  let altStep = 0;
+  let gradePct = 0;
+
+  if (lastPos) {
+    distStep = haversine(lastPos.lat, lastPos.lon, lat, lon);
+    altStep = alt - lastPos.alt;
+    const dt = (ts - lastPos.ts) / 1000;
+    if (speedMs === null && dt > 0) {
+      speedMs = distStep / dt;
+    }
+    if (headingDeg === null && distStep > 1.0) {
+      headingDeg = calcBearing(lastPos.lat, lastPos.lon, lat, lon);
+    }
+    if (distStep > 1.5) {
+      gradePct = (altStep / distStep) * 100;
+      gradePct = Math.max(-45, Math.min(45, gradePct));
+    }
+  }
+  if (speedMs === null) speedMs = 0;
+  lastPos = { lat, lon, alt, ts };
+
+  document.getElementById('valSpeed').textContent = (speedMs * 3.6).toFixed(1);
+  document.getElementById('valAlt').textContent = alt.toFixed(0);
+  document.getElementById('valGrade').textContent = gradePct.toFixed(1);
+  document.getElementById('valHeading').textContent = degToCompass(headingDeg);
+
+  if (isRecording) {
+    if (points.length > 0) {
+      totalDistanceM += distStep;
+      if (altStep > 0.3) totalAscentM += altStep;
+    }
+    if (speedMs > maxSpeedMs) {
+      maxSpeedMs = speedMs;
+    }
+    points.push({
+      ts,
+      lat,
+      lon,
+      alt,
+      speed: speedMs,
+      distance: totalDistanceM,
+      grade: gradePct
+    });
+    updateUiStats();
+    saveToStorage();
+  }
+}
+
+// === Recording Control ===
+function startRecording() {
+  if (!gpsEnabled) startGpsWatch();
+  if (points.length > 0 && !confirm('既存の記録データに追記しますか？（新規にする場合は先にデータ消去を押してください）')) {
+    return;
+  }
+  isRecording = true;
+  if (!recordStartTime) recordStartTime = Date.now();
+  requestWakeLock();
+  document.getElementById('btnRecStart').disabled = true;
+  document.getElementById('btnRecStop').disabled = false;
+  document.getElementById('loggerMsg').textContent = '記録中... 走行後に「記録停止」を押して .fit を出力してください。';
+}
+
+function stopRecording() {
+  isRecording = false;
+  releaseWakeLock();
+  document.getElementById('btnRecStart').disabled = false;
+  document.getElementById('btnRecStop').disabled = true;
+  document.getElementById('gpsStatusText').textContent = gpsEnabled ? 'GPS測位完了（停止中）' : 'GPSオフ';
+  const avgKmh = calcAvgSpeedKmh().toFixed(1);
+  const maxKmh = (maxSpeedMs * 3.6).toFixed(1);
+  document.getElementById('loggerMsg').textContent = `記録停止：${points.length} pt / ${(totalDistanceM/1000).toFixed(2)} km / 平均 ${avgKmh} km/h / 最高 ${maxKmh} km/h`;
+  updateUiStats();
+}
+
+function clearPoints() {
+  if (isRecording) stopRecording();
+  points = [];
+  totalDistanceM = 0;
+  maxSpeedMs = 0;
+  totalAscentM = 0;
+  recordStartTime = null;
+  lastPos = null;
+  localStorage.removeItem(STORAGE_KEY);
+  document.getElementById('valSpeed').textContent = '0.0';
+  document.getElementById('valAvgSpeed').textContent = '0.0';
+  document.getElementById('valMaxSpeed').textContent = '0.0';
+  document.getElementById('valDist').textContent = '0.00';
+  document.getElementById('valAscent').textContent = '(+0m)';
+  document.getElementById('valPts').textContent = '0';
+  document.getElementById('valElapsed').textContent = '00:00';
+  document.getElementById('pctLow').textContent = '0%';
+  document.getElementById('pctMid').textContent = '0%';
+  document.getElementById('pctHigh').textContent = '0%';
+  document.getElementById('btnExportFit').disabled = true;
+  document.getElementById('loggerMsg').textContent = 'データを消去しました。';
+  drawRoute();
+}
+
+function calcAvgSpeedKmh() {
+  if (points.length < 2) return 0;
+  const elapsedSec = (points[points.length - 1].ts - points[0].ts) / 1000;
+  if (elapsedSec <= 0) return 0;
+  return (totalDistanceM / elapsedSec) * 3.6;
+}
+
+function updateUiStats() {
+  const pad = n => String(n).padStart(2, '0');
+  document.getElementById('valDist').textContent = (totalDistanceM / 1000).toFixed(2);
+  document.getElementById('valAvgSpeed').textContent = calcAvgSpeedKmh().toFixed(1);
+  document.getElementById('valMaxSpeed').textContent = (maxSpeedMs * 3.6).toFixed(1);
+  document.getElementById('valAscent').textContent = `(+${Math.round(totalAscentM)}m)`;
+  document.getElementById('valPts').textContent = String(points.length);
+  if (points.length >= 2) {
+    const sec = Math.max(0, Math.floor((points[points.length - 1].ts - points[0].ts) / 1000));
+    document.getElementById('valElapsed').textContent = `${pad(Math.floor(sec/60))}:${pad(sec%60)}`;
+  }
+  document.getElementById('btnExportFit').disabled = points.length < 2;
+  drawRoute();
+}
+
+function saveToStorage() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ points, totalDistanceM, maxSpeedMs, totalAscentM }));
+  } catch (e) {}
+}
+
+function loadFromStorage() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('dji_fit_logger_points_v2');
+    if (!raw) return;
+    const data = JSON.parse(raw);
+    if (Array.isArray(data.points) && data.points.length > 0) {
+      points = data.points;
+      totalDistanceM = data.totalDistanceM || points[points.length - 1].distance || 0;
+      maxSpeedMs = data.maxSpeedMs || Math.max(...points.map(p => p.speed || 0));
+      totalAscentM = data.totalAscentM || 0;
+      updateUiStats();
+      document.getElementById('loggerMsg').textContent = `前回の保存データを復元しました（${points.length} ポイント）`;
+    }
+  } catch (e) {}
+}
+
+// === Route Canvas (High=Blue, Mid=Yellow, Low=Red) ===
+function drawRoute() {
+  const canvas = document.getElementById('routeCanvas');
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const th = getActiveThresholds();
+  updateZoneLabels(th);
+
+  // Grid
+  ctx.strokeStyle = '#1b202b';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < w; x += 50) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+  for (let y = 0; y < h; y += 45) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+
+  if (points.length < 2) {
+    ctx.fillStyle = '#64748b';
+    ctx.font = '13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('平均速度を基準に色分けされた走行ルートが描画されます', w / 2, h / 2 + 4);
+    document.getElementById('pctLow').textContent = '0%';
+    document.getElementById('pctMid').textContent = '0%';
+    document.getElementById('pctHigh').textContent = '0%';
+    return;
+  }
+
+  let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+  for (const p of points) {
+    if (p.lat < minLat) minLat = p.lat;
+    if (p.lat > maxLat) maxLat = p.lat;
+    if (p.lon < minLon) minLon = p.lon;
+    if (p.lon > maxLon) maxLon = p.lon;
+  }
+
+  const midLatRad = ((minLat + maxLat) / 2) * Math.PI / 180;
+  const cosLat = Math.max(0.2, Math.cos(midLatRad));
+  const pad = 22;
+  const spanLat = Math.max(maxLat - minLat, 0.0002);
+  const spanLonScaled = Math.max((maxLon - minLon) * cosLat, 0.0002);
+  const scale = Math.min((w - pad * 2) / spanLonScaled, (h - pad * 2) / spanLat);
+  const offX = (w - spanLonScaled * scale) / 2;
+  const offY = (h - spanLat * scale) / 2;
+
+  const toXY = p => [
+    offX + (p.lon - minLon) * cosLat * scale,
+    h - (offY + (p.lat - minLat) * scale)
+  ];
+
+  let cntLow = 0, cntMid = 0, cntHigh = 0;
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  for (let i = 1; i < points.length; i++) {
+    const p1 = points[i - 1];
+    const p2 = points[i];
+    const segSpeedKmh = ((p1.speed || 0) + (p2.speed || 0)) * 0.5 * 3.6;
+    const zone = getSpeedZone(segSpeedKmh, th);
+    if (zone === 'high') cntHigh++;
+    else if (zone === 'mid') cntMid++;
+    else cntLow++;
+
+    const [x1, y1] = toXY(p1);
+    const [x2, y2] = toXY(p2);
+    ctx.strokeStyle = getSpeedColor(segSpeedKmh, th);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+
+  const totalSeg = Math.max(1, cntLow + cntMid + cntHigh);
+  document.getElementById('pctLow').textContent = `${Math.round((cntLow / totalSeg) * 100)}%`;
+  document.getElementById('pctMid').textContent = `${Math.round((cntMid / totalSeg) * 100)}%`;
+  document.getElementById('pctHigh').textContent = `${Math.round((cntHigh / totalSeg) * 100)}%`;
+
+  // Start marker (Green)
+  const [sx, sy] = toXY(points[0]);
+  ctx.fillStyle = '#10b981';
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(sx, sy, 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+  // End marker (White center with purple ring for clear contrast against Red/Yellow/Blue)
+  const [ex, ey] = toXY(points[points.length - 1]);
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#a855f7';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(ex, ey, 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+  // Mini label on canvas top-left
+  ctx.fillStyle = 'rgba(15, 17, 21, 0.75)';
+  ctx.fillRect(8, 8, 126, 22);
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#10b981'; ctx.fillText('● START', 14, 23);
+  ctx.fillStyle = '#f8fafc'; ctx.fillText('◎ GOAL', 74, 23);
+}
+
+// === Demo Data Generator ===
+function generateDemoData() {
+  if (isRecording) stopRecording();
+  points = [];
+  totalDistanceM = 0;
+  maxSpeedMs = 0;
+  totalAscentM = 0;
+  const baseTs = Date.now() - 120 * 1000;
+  let lat = 36.112500;
+  let lon = 139.281000;
+  let alt = 120.0;
+
+  for (let i = 0; i <= 120; i++) {
+    const ts = baseTs + i * 1000;
+    const speedKmh = 46 + 26 * Math.sin(i * 0.09 - 1.1);
+    const speed = Math.max(2, speedKmh / 3.6);
+    if (speed > maxSpeedMs) maxSpeedMs = speed;
+    const heading = 0.4 + 0.9 * Math.sin(i * 0.06);
+    const dLat = (speed * Math.cos(heading)) / 111320;
+    const dLon = (speed * Math.sin(heading)) / (111320 * Math.cos(lat * Math.PI / 180));
+    if (i > 0) {
+      totalDistanceM += haversine(lat, lon, lat + dLat, lon + dLon);
+    }
+    lat += dLat;
+    lon += dLon;
+    const dAlt = 0.35 * Math.cos(i * 0.06);
+    if (i > 0 && dAlt > 0) totalAscentM += dAlt;
+    alt += dAlt;
+    const grade = speed > 0 ? (dAlt / speed) * 100 : 0;
+    points.push({ ts, lat, lon, alt, speed, distance: totalDistanceM, grade });
+  }
+  const lastPt = points[points.length - 1];
+  document.getElementById('valSpeed').textContent = (lastPt.speed * 3.6).toFixed(1);
+  document.getElementById('valAlt').textContent = lastPt.alt.toFixed(0);
+  document.getElementById('valGrade').textContent = lastPt.grade.toFixed(1);
+  updateUiStats();
+  saveToStorage();
+  document.getElementById('loggerMsg').textContent = 'テスト走行データを生成しました（高速=青・中速=黄・低速=赤で色分け）。';
+}
+
+// === Garmin FIT 2.0 Binary Encoder ===
+function calcFitCrc(bytes, start, end) {
+  const crcTable = [
+    0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401,
+    0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400
+  ];
+  let crc = 0;
+  for (let i = start; i < end; i++) {
+    const b = bytes[i];
+    let tmp = crcTable[crc & 0xF];
+    crc = (crc >> 4) & 0x0FFF;
+    crc = crc ^ tmp ^ crcTable[b & 0xF];
+    tmp = crcTable[crc & 0xF];
+    crc = (crc >> 4) & 0x0FFF;
+    crc = crc ^ tmp ^ crcTable[(b >> 4) & 0xF];
+  }
+  return crc & 0xFFFF;
+}
+
+function buildFitBinary(rawPoints, offsetSec) {
+  const FIT_EPOCH_MS = Date.UTC(1989, 11, 31, 0, 0, 0);
+  const toFitTs = ms => Math.max(0, Math.round((ms + offsetSec * 1000 - FIT_EPOCH_MS) / 1000));
+  const degToSemicircles = deg => Math.round(deg * (2147483648 / 180));
+
+  const buf = [];
+  const pushU8 = v => buf.push(v & 0xFF);
+  const pushU16 = v => { buf.push(v & 0xFF, (v >> 8) & 0xFF); };
+  const pushS16 = v => pushU16(v < 0 ? v + 0x10000 : v);
+  const pushU32 = v => {
+    buf.push(v & 0xFF, (v >>> 8) & 0xFF, (v >>> 16) & 0xFF, (v >>> 24) & 0xFF);
+  };
+  const pushS32 = v => pushU32(v < 0 ? v + 0x100000000 : v);
+
+  const startTs = toFitTs(rawPoints[0].ts);
+  const endTs = toFitTs(rawPoints[rawPoints.length - 1].ts);
+  const elapsedSec = Math.max(1, endTs - startTs);
+  const totalDistCm = Math.round((rawPoints[rawPoints.length - 1].distance || 0) * 100);
+  const maxSpeedMm = Math.round(Math.max(...rawPoints.map(p => p.speed || 0)) * 1000);
+  const avgSpeedMm = Math.round(((rawPoints[rawPoints.length - 1].distance || 0) / elapsedSec) * 1000);
+
+  let ascentM = 0;
+  for (let i = 1; i < rawPoints.length; i++) {
+    const da = (rawPoints[i].alt || 0) - (rawPoints[i - 1].alt || 0);
+    if (da > 0.3) ascentM += da;
+  }
+  const totalAscentInt = Math.max(0, Math.min(65534, Math.round(ascentM)));
+
+  // Local 0: file_id (mesg 0)
+  pushU8(0x40); pushU8(0); pushU8(0); pushU16(0); pushU8(4);
+  pushU8(0); pushU8(1); pushU8(0x00);
+  pushU8(1); pushU8(2); pushU8(0x84);
+  pushU8(2); pushU8(2); pushU8(0x84);
+  pushU8(4); pushU8(4); pushU8(0x86);
+  pushU8(0x00); pushU8(4); pushU16(1); pushU16(3000); pushU32(startTs);
+
+  // Local 1: event (mesg 21)
+  pushU8(0x41); pushU8(0); pushU8(0); pushU16(21); pushU8(4);
+  pushU8(253); pushU8(4); pushU8(0x86);
+  pushU8(0);   pushU8(1); pushU8(0x00);
+  pushU8(1);   pushU8(1); pushU8(0x00);
+  pushU8(4);   pushU8(1); pushU8(0x02);
+  pushU8(0x01); pushU32(startTs); pushU8(0); pushU8(0); pushU8(0);
+
+  // Local 2: record (mesg 20)
+  pushU8(0x42); pushU8(0); pushU8(0); pushU16(20); pushU8(7);
+  pushU8(253); pushU8(4); pushU8(0x86);
+  pushU8(0);   pushU8(4); pushU8(0x85);
+  pushU8(1);   pushU8(4); pushU8(0x85);
+  pushU8(2);   pushU8(2); pushU8(0x84);
+  pushU8(5);   pushU8(4); pushU8(0x86);
+  pushU8(6);   pushU8(2); pushU8(0x84);
+  pushU8(9);   pushU8(2); pushU8(0x83);
+
+  for (const p of rawPoints) {
+    const t = toFitTs(p.ts);
+    const latS = degToSemicircles(p.lat);
+    const lonS = degToSemicircles(p.lon);
+    const altEnc = Math.max(0, Math.min(65534, Math.round(((p.alt || 0) + 500) * 5)));
+    const distEnc = Math.max(0, Math.round((p.distance || 0) * 100));
+    const spdEnc = Math.max(0, Math.min(65534, Math.round((p.speed || 0) * 1000)));
+    const grdEnc = Math.max(-32767, Math.min(32767, Math.round((p.grade || 0) * 100)));
+
+    pushU8(0x02);
+    pushU32(t);
+    pushS32(latS);
+    pushS32(lonS);
+    pushU16(altEnc);
+    pushU32(distEnc);
+    pushU16(spdEnc);
+    pushS16(grdEnc);
+  }
+
+  // Event stop
+  pushU8(0x01); pushU32(endTs); pushU8(0); pushU8(4); pushU8(0);
+
+  // Local 3: lap (mesg 19)
+  pushU8(0x43); pushU8(0); pushU8(0); pushU16(19); pushU8(8);
+  pushU8(253); pushU8(4); pushU8(0x86);
+  pushU8(2);   pushU8(4); pushU8(0x86);
+  pushU8(7);   pushU8(4); pushU8(0x86);
+  pushU8(8);   pushU8(4); pushU8(0x86);
+  pushU8(9);   pushU8(4); pushU8(0x86);
+  pushU8(13);  pushU8(2); pushU8(0x84);
+  pushU8(14);  pushU8(2); pushU8(0x84);
+  pushU8(21);  pushU8(2); pushU8(0x84);
+  pushU8(0x03);
+  pushU32(endTs); pushU32(startTs);
+  pushU32(elapsedSec * 1000); pushU32(elapsedSec * 1000);
+  pushU32(totalDistCm); pushU16(avgSpeedMm); pushU16(maxSpeedMm); pushU16(totalAscentInt);
+
+  // Local 4: session (mesg 18)
+  pushU8(0x44); pushU8(0); pushU8(0); pushU16(18); pushU8(10);
+  pushU8(253); pushU8(4); pushU8(0x86);
+  pushU8(2);   pushU8(4); pushU8(0x86);
+  pushU8(5);   pushU8(1); pushU8(0x00);
+  pushU8(6);   pushU8(1); pushU8(0x00);
+  pushU8(7);   pushU8(4); pushU8(0x86);
+  pushU8(8);   pushU8(4); pushU8(0x86);
+  pushU8(9);   pushU8(4); pushU8(0x86);
+  pushU8(14);  pushU8(2); pushU8(0x84);
+  pushU8(15);  pushU8(2); pushU8(0x84);
+  pushU8(22);  pushU8(2); pushU8(0x84);
+  pushU8(0x04);
+  pushU32(endTs); pushU32(startTs); pushU8(15); pushU8(0);
+  pushU32(elapsedSec * 1000); pushU32(elapsedSec * 1000);
+  pushU32(totalDistCm); pushU16(avgSpeedMm); pushU16(maxSpeedMm); pushU16(totalAscentInt);
+
+  // Local 5: activity (mesg 34)
+  pushU8(0x45); pushU8(0); pushU8(0); pushU16(34); pushU8(4);
+  pushU8(253); pushU8(4); pushU8(0x86);
+  pushU8(0);   pushU8(4); pushU8(0x86);
+  pushU8(1);   pushU8(2); pushU8(0x84);
+  pushU8(2);   pushU8(1); pushU8(0x00);
+  pushU8(0x05); pushU32(endTs); pushU32(elapsedSec * 1000); pushU16(1); pushU8(0);
+
+  const dataBytes = new Uint8Array(buf);
+  const dataSize = dataBytes.length;
+
+  const header = new Uint8Array(14);
+  header[0] = 14;
+  header[1] = 0x20;
+  header[2] = 0x5A;
+  header[3] = 0x08;
+  header[4] = dataSize & 0xFF;
+  header[5] = (dataSize >>> 8) & 0xFF;
+  header[6] = (dataSize >>> 16) & 0xFF;
+  header[7] = (dataSize >>> 24) & 0xFF;
+  header[8] = 0x2E;
+  header[9] = 0x46;
+  header[10] = 0x49;
+  header[11] = 0x54;
+  const hdrCrc = calcFitCrc(header, 0, 12);
+  header[12] = hdrCrc & 0xFF;
+  header[13] = (hdrCrc >> 8) & 0xFF;
+
+  const full = new Uint8Array(14 + dataSize + 2);
+  full.set(header, 0);
+  full.set(dataBytes, 14);
+  const fileCrc = calcFitCrc(full, 0, 14 + dataSize);
+  full[14 + dataSize] = fileCrc & 0xFF;
+  full[14 + dataSize + 1] = (fileCrc >> 8) & 0xFF;
+
+  return full;
+}
+
+function downloadBlob(uint8Arr, filename) {
+  const blob = new Blob([uint8Arr], { type: 'application/octet-stream' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, 500);
+}
+
+function exportCurrentFit() {
+  if (points.length < 2) return;
+  const offset = parseFloat(document.getElementById('timeOffset').value) || 0;
+  const fitBytes = buildFitBinary(points, offset);
+  const d = new Date(points[0].ts + offset * 1000 + 9 * 3600 * 1000);
+  const pad = n => String(n).padStart(2, '0');
+  const fname = `dji_gps_${d.getUTCFullYear()}${pad(d.getUTCMonth()+1)}${pad(d.getUTCDate())}_${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}.fit`;
+  downloadBlob(fitBytes, fname);
+  document.getElementById('loggerMsg').textContent = `出力完了: ${fname} (${fitBytes.length} bytes / ${points.length} pt / 平均 ${calcAvgSpeedKmh().toFixed(1)} km/h)`;
+}
+
+// === GPX to FIT ===
+function convertGpxToFit() {
+  const input = document.getElementById('gpxFileInput');
+  const msg = document.getElementById('gpxMsg');
+  if (!input.files || !input.files[0]) {
+    msg.textContent = 'GPXファイルを選択してください。';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    try {
+      const parser = new DOMParser();
+      const xml = parser.parseFromString(e.target.result, 'application/xml');
+      const trkpts = Array.from(xml.getElementsByTagName('trkpt'));
+      if (trkpts.length < 2) {
+        msg.textContent = 'エラー: GPX内に有効なトラックポイント（trkpt）が2点以上見つかりません。';
+        return;
+      }
+      const parsed = [];
+      let dist = 0;
+      for (let i = 0; i < trkpts.length; i++) {
+        const pt = trkpts[i];
+        const lat = parseFloat(pt.getAttribute('lat'));
+        const lon = parseFloat(pt.getAttribute('lon'));
+        const eleEl = pt.getElementsByTagName('ele')[0];
+        const timeEl = pt.getElementsByTagName('time')[0];
+        const alt = eleEl ? parseFloat(eleEl.textContent) || 0 : 0;
+        const ts = timeEl ? Date.parse(timeEl.textContent) : (Date.now() + i * 1000);
+        let speed = 0;
+        let grade = 0;
+        if (i > 0) {
+          const prev = parsed[i - 1];
+          const step = haversine(prev.lat, prev.lon, lat, lon);
+          dist += step;
+          const dt = (ts - prev.ts) / 1000;
+          if (dt > 0) speed = step / dt;
+          if (step > 1.5) grade = Math.max(-45, Math.min(45, ((alt - prev.alt) / step) * 100));
+        }
+        parsed.push({ ts, lat, lon, alt, speed, distance: dist, grade });
+      }
+      const offset = parseFloat(document.getElementById('gpxOffset').value) || 0;
+      const fitBytes = buildFitBinary(parsed, offset);
+      const outName = input.files[0].name.replace(/\.gpx$/i, '') + '_dji.fit';
+      downloadBlob(fitBytes, outName);
+      msg.textContent = `変換完了: ${outName} (${parsed.length} pt / ${(dist/1000).toFixed(2)} km)`;
+    } catch (err) {
+      msg.textContent = 'GPX解析エラー: ' + err.message;
+    }
+  };
+  reader.readAsText(input.files[0]);
+}
+
+// === FIT Binary Verifier ===
+document.getElementById('fitVerifyInput').addEventListener('change', function(e) {
+  const file = e.target.files[0];
+  const msg = document.getElementById('verifyMsg');
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(ev) {
+    const bytes = new Uint8Array(ev.target.result);
+    if (bytes.length < 16) {
+      msg.textContent = 'エラー: ファイルサイズが小さすぎます。';
+      return;
+    }
+    const hdrSize = bytes[0];
+    const magic = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+    const dataSize = bytes[4] | (bytes[5] << 8) | (bytes[6] << 16) | (bytes[7] << 24);
+    const hdrCrcRead = bytes[12] | (bytes[13] << 8);
+    const hdrCrcCalc = calcFitCrc(bytes, 0, 12);
+    const fileCrcPos = hdrSize + dataSize;
+    const fileCrcRead = bytes[fileCrcPos] | (bytes[fileCrcPos + 1] << 8);
+    const fileCrcCalc = calcFitCrc(bytes, 0, fileCrcPos);
+
+    msg.textContent =
+      `ファイル名: ${file.name} (${bytes.length} bytes)\n` +
+      `シグネチャ: ${magic} (Header: ${hdrSize}B, Protocol: ${(bytes[1]>>4)}.${bytes[1]&0xF})\n` +
+      `データ部サイズ: ${dataSize} bytes\n` +
+      `Header CRC: ${hdrCrcRead === hdrCrcCalc ? 'OK' : 'NG'} (0x${hdrCrcCalc.toString(16).toUpperCase()})\n` +
+      `File CRC-16: ${fileCrcRead === fileCrcCalc ? 'OK' : 'NG'} (0x${fileCrcCalc.toString(16).toUpperCase()})`;
+  };
+  reader.readAsArrayBuffer(file);
+});
+
+// === Init ===
+loadZoneConfig();
+loadFromStorage();
+drawRoute();
+startGpsWatch();
+</script>
+</body>
+</html>
